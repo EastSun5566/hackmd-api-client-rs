@@ -1,4 +1,4 @@
-use reqwest::header;
+use reqwest::{header, Response, StatusCode};
 use std::{error, fmt, result};
 
 #[derive(Debug)]
@@ -137,3 +137,99 @@ impl From<serde_json::Error> for ApiError {
 }
 
 pub type Result<T> = result::Result<T, ApiError>;
+
+fn header_value<T: std::str::FromStr>(response: &Response, name: &str) -> Option<T> {
+    response
+        .headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+}
+
+impl ApiError {
+    /// Converts a non-2xx response into an [`ApiError`].
+    ///
+    /// With `wrap_response_errors`, 429 becomes [`ApiError::TooManyRequests`]
+    /// (with HackMD's rate-limit headers), 5xx becomes
+    /// [`ApiError::InternalServer`], and anything else
+    /// [`ApiError::HttpResponse`]; the response body is kept in the message.
+    /// Without it, the plain [`reqwest::Error`] is returned.
+    pub(crate) async fn from_response(response: Response, wrap_response_errors: bool) -> Self {
+        let status = response.status();
+
+        if !wrap_response_errors {
+            return match response.error_for_status() {
+                Err(err) => ApiError::Reqwest(err),
+                Ok(_) => ApiError::HackMD(HackMDError {
+                    message: format!("Unexpected response status {status}"),
+                }),
+            };
+        }
+
+        let status_text = status.canonical_reason().unwrap_or("Unknown").to_string();
+        let user_limit = header_value(&response, "x-ratelimit-userlimit").unwrap_or(0);
+        let user_remaining = header_value(&response, "x-ratelimit-userremaining").unwrap_or(0);
+        let reset_after = header_value(&response, "x-ratelimit-userreset");
+        let error_body = response.text().await.unwrap_or_default();
+        let error_detail = if error_body.trim().is_empty() {
+            String::new()
+        } else {
+            format!(": {}", error_body.trim())
+        };
+        let code = status.as_u16();
+
+        match status {
+            StatusCode::TOO_MANY_REQUESTS => ApiError::TooManyRequests(TooManyRequestsError {
+                message: format!("Too many requests ({code} {status_text}){error_detail}"),
+                code,
+                status_text,
+                user_limit,
+                user_remaining,
+                reset_after,
+            }),
+            _ if status.is_server_error() => ApiError::InternalServer(InternalServerError {
+                message: format!("HackMD internal error ({code} {status_text}){error_detail}"),
+                code,
+                status_text,
+            }),
+            _ => ApiError::HttpResponse(HttpResponseError {
+                message: format!(
+                    "Received an error response ({code} {status_text}) from HackMD{error_detail}"
+                ),
+                code,
+                status_text,
+            }),
+        }
+    }
+
+    /// Converts an error from the generated client into an [`ApiError`].
+    pub(crate) async fn from_raw<E>(
+        error: crate::raw::Error<E>,
+        wrap_response_errors: bool,
+    ) -> Self {
+        use crate::raw::Error;
+
+        match error {
+            Error::UnexpectedResponse(response) => {
+                Self::from_response(response, wrap_response_errors).await
+            }
+            Error::CommunicationError(err)
+            | Error::InvalidUpgrade(err)
+            | Error::ResponseBodyError(err) => ApiError::Reqwest(err),
+            Error::InvalidResponsePayload(_, err) => ApiError::Serde(err),
+            Error::InvalidRequest(message) | Error::Custom(message) => {
+                ApiError::HackMD(HackMDError { message })
+            }
+            // Documented error responses are stripped from the spec during
+            // codegen, so this only happens if that patch is removed.
+            Error::ErrorResponse(response) => {
+                let status = response.status();
+                ApiError::HttpResponse(HttpResponseError {
+                    message: format!("Received an error response ({status}) from HackMD"),
+                    code: status.as_u16(),
+                    status_text: status.canonical_reason().unwrap_or("Unknown").to_string(),
+                })
+            }
+        }
+    }
+}

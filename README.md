@@ -9,10 +9,11 @@ You can sign up for an account at [hackmd.io](https://hackmd.io/), and then crea
 
 ## Features
 
-- ✅ Covers the documented HackMD v1 endpoints for profile, notes, teams, folders, and image upload
+- ✅ Generated from HackMD's [OpenAPI spec](https://api.hackmd.io/v1/docs/swagger.json): all 62 v1 operations (profile, notes, folders, teams, trash, versions, comments, webhooks, image upload)
 - ✅ Async/await support with `tokio`
 - ✅ Retry mechanism with exponential backoff
 - ✅ Comprehensive error handling & Type-safe request/response
+- ✅ Low-level generated client available as an escape hatch (`client.raw()`)
 
 ## Installation
 
@@ -46,9 +47,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             tags: Some(vec!["rust".to_string()]),
             ..Default::default()
         })
-        .await?;
+        .await?
+        .into_note();
 
-    println!("Created note: {} (ID: {})", note.note.title, note.note.id);
+    println!("Created note: {} (ID: {})", note.title, note.id);
 
     Ok(())
 }
@@ -90,10 +92,16 @@ let client = ApiClient::with_base_url(&access_token, "https://your-hackmd.exampl
 
 ## API Methods
 
-### User API
+Path parameters are validated (empty values return `ApiError::MissingRequiredArgument`
+without sending a request) and percent-encoded.
+
+### User
 
 - `get_me()` - Get current user information
 - `get_history(limit)` - Get user's note history (`limit` is `Option<u32>`)
+
+### Notes
+
 - `get_note_list()` - Get user's notes
 - `get_note(note_id)` - Get a specific note
 - `create_note(options)` - Create a new note
@@ -103,7 +111,19 @@ let client = ApiClient::with_base_url(&access_token, "https://your-hackmd.exampl
 - `delete_note(note_id)` - Delete a note
 - `upload_note_image(note_id, image_bytes, file_name, mime_type)` - Upload an image for a note
 
-### User Folder API
+`create_note` / `create_team_note` return a `CreateNoteResult`. HackMD answers
+`207 Multi-Status` when the note was created but some options (such as the
+permalink) could not be applied:
+
+```rust
+let result = client.create_note(&options).await?;
+if let Some(reason) = result.partial_error() {
+    eprintln!("created with warnings: {reason}");
+}
+let note = result.into_note();
+```
+
+### Folders
 
 - `get_folders()` - Get the current user's folders
 - `create_folder(options)` - Create a folder in the current user's workspace
@@ -112,8 +132,9 @@ let client = ApiClient::with_base_url(&access_token, "https://your-hackmd.exampl
 - `delete_folder(folder_id)` - Delete a folder
 - `get_folder_order()` - Get personal folder ordering for the current workspace
 - `update_folder_order(options)` - Replace personal folder ordering for the current workspace
+- `add_notes_to_folder(folder_id, body)` - Move notes into a folder
 
-### Team API
+### Teams
 
 - `get_teams()` - Get user's teams
 - `get_team_notes(team_path)` - Get team's notes
@@ -130,6 +151,48 @@ let client = ApiClient::with_base_url(&access_token, "https://your-hackmd.exampl
 - `delete_team_folder(team_path, folder_id)` - Delete a team folder
 - `get_team_folder_order(team_path)` - Get personal folder ordering for a team workspace
 - `update_team_folder_order(team_path, options)` - Replace personal folder ordering for a team workspace
+- `add_notes_to_team_folder(team_path, folder_id, body)` - Move notes into a team folder
+- `list_team_trash(team_path)` - List notes in a team's trash (team admins only)
+
+### Trash
+
+- `list_trash()` - List notes in the trash
+- `get_trash_note(note_id)` - Get a trashed note with its content
+- `restore_note(note_id)` - Restore a note
+- `batch_restore(body)` - Restore several notes
+
+### Versions
+
+- `list_versions(note_id, options)` - List versions (`ListVersionsOptions` for filters and paging)
+- `create_version(note_id, body)` - Create a named version from live content or a saved version
+- `update_version(note_id, body)` - Update a named version's metadata
+- `compare_versions(note_id, base, target)` - Diff two versions (`note_content` or `version:{id}`)
+- `get_version(note_id, version_id)` - Get a version
+
+### Comments
+
+- `list_note_comments(note_id, options)` - List comments (`ListNoteCommentsOptions`)
+- `get_note_comment(note_id, comment_id)` - Get one comment or reply
+- `resolve_note_comment(note_id, comment_id)` / `unresolve_note_comment(note_id, comment_id)`
+
+### Webhooks
+
+Each method has a team variant taking `team_path` first (`list_team_webhooks`, `create_team_webhook`, ...).
+
+- `list_webhooks()` / `create_webhook(body)` / `get_webhook(hook_id)` / `update_webhook(hook_id, body)` / `delete_webhook(hook_id)`
+- `ping_webhook(hook_id)` - Send a test delivery
+- `list_webhook_deliveries(hook_id, page)` / `get_webhook_delivery(hook_id, delivery_id)`
+- `export_webhook_deliveries(hook_id)` - All deliveries as newline-delimited JSON (`String`)
+
+### Low-level client
+
+`client.raw()` returns the generated client. It shares authentication, base URL
+and timeout, but not retries or error mapping, and exposes every parameter in
+the spec:
+
+```rust
+let teams = client.raw().list_teams().await?.into_inner();
+```
 
 ## Error Handling
 
@@ -171,28 +234,44 @@ cargo run --example advanced_usage
 
 ## Types
 
-All API types are available in the `types` module:
+Request and response types are generated from the OpenAPI spec and re-exported
+at the crate root (and under `hackmd_api_client_rs::raw::types`). Field names
+follow the spec in `snake_case`; nullable fields are `Option`s. A few notes:
 
-- `User` - User information
-- `Team` - Team information (`owner_id`, `visibility`, etc.)
-- `Note` - Note metadata (includes `description`, `tags`, `folder_paths`, `title_updated_at`, `tags_updated_at`)
-- `SingleNote` - Note with full content
-- `Folder` - Folder metadata for personal or team workspaces
-- `FolderOrder` - Folder ordering map keyed by `root` or a parent folder ID
-- `NoteFeatures` - Forward-compatible note feature map used by create-note requests
-- `FolderPath` - Folder path entry for note folder organisation
-- `SimpleUserProfile` - Minimal user profile (used in `Note.last_change_user`)
-- `CreateNoteOptions` - Options for creating notes (title, content, description, tags, permissions, `parent_folder_id`, `origin`, `note_features`, etc.)
-- `UpdateNoteOptions` - Options for updating notes (title, content, description, tags, permissions, `parent_folder_id`)
-- `CreateFolderOptions` - Options for creating folders (`name`, `description`, `icon`, `color`, `parent_folder_id`). `icon` uses HackMD's emoji unified codepoint format, such as `1F525`.
-- `UpdateFolderOptions` - Options for updating folders
-- `UpdateFolderOrderOptions` - Wrapper for replacing workspace folder ordering
-- `NoteImageUploadResponse` - Response from the image upload endpoint
-- `NotePermissionRole` - `owner` | `signed_in` | `guest`
-- `NotePublishType` - `edit` | `view` | `slide` | `book`
-- `CommentPermissionType` - `disabled` | `forbidden` | `owners` | `signed_in_users` | `everyone`
-- `SuggestEditPermissionType` - `disabled` | `forbidden` | `owners` | `signed_in_users`
-- `TeamVisibilityType` - `public` | `private`
+- Timestamps are `Timestamp`, which dereferences to `chrono::DateTime<Utc>`.
+- `UpdateNoteOptions` and `UpdateFolderOptions` are handwritten so that clearing
+  a field is possible: `None` leaves it unchanged, `Some(None)` sends `null`,
+  `Some(Some(value))` sets it.
+- `Folder`, `FolderOrder`, `NoteFeatures` and `UpdateFolderOrderOptions` remain as
+  aliases of `ApiFolder`, `ApiFolderOrder`, `ApiNoteFeatures` and `UpdateFolderOrderBody`.
+- Unknown response fields are ignored, so new server fields do not break deserialization.
+
+## Migrating from 0.3
+
+- `SingleNote` is flat: `note.note.title` → `note.title`.
+- `create_note*` / `create_team_note*` return `CreateNoteResult`; call `.into_note()`
+  (or `.note()`) to get the `SingleNote`.
+- `UpdateNoteOptions::description` and `parent_folder_id` are `Option<Option<String>>`.
+- `NoteFeatures` is now the typed `ApiNoteFeatures` struct instead of a map.
+- Timestamp fields are `Timestamp` (use `*ts` or `ts.into_inner()` for `DateTime<Utc>`).
+- Nullable fields follow the spec, e.g. `Team::owner_id` is `Option<String>`.
+- `reqwest` is 0.13 (relevant if you match on `ApiError::Reqwest`); MSRV is Rust 1.88.
+
+## Development
+
+The generated code lives in `src/generated/` and is committed. To update it:
+
+```bash
+just spec-pull   # download the latest spec into spec/hackmd-openapi.json
+just codegen     # regenerate src/generated/mod.rs
+```
+
+Codegen uses [progenitor](https://github.com/oxidecomputer/progenitor) from the
+`xtask` crate. Before generating, `xtask/src/patches.rs` adjusts the spec for
+things progenitor cannot express (multiple error schemas, `207` responses,
+`multipart` uploads, nullable-vs-absent fields). Each patch fails loudly if the
+spec no longer matches it. CI regenerates the code and fails if it differs from
+what is committed.
 
 ## Release
 

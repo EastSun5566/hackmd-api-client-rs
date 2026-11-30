@@ -32,18 +32,19 @@ async fn main() -> Result<(), Box<dyn error::Error>> {
             ),
             ..Default::default()
         })
-        .await?;
-    println!("Created note: {} (ID: {})", note.note.title, note.note.id);
+        .await?
+        .into_note();
+    println!("Created note: {} (ID: {})", note.title, note.id);
 
     client
         .update_note_content(
-            &note.note.id,
+            &note.id,
             "# Updated from Rust API client\n\nThis content has been updated!",
         )
         .await?;
     println!("Note content updated successfully");
 
-    client.delete_note(&note.note.id).await?;
+    client.delete_note(&note.id).await?;
     println!("Note deleted successfully");
 
     let notes = client.get_note_list().await?;
