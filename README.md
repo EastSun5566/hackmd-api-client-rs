@@ -3,7 +3,7 @@
 [![crates.io](https://img.shields.io/crates/v/hackmd-api-client-rs.svg?style=for-the-badge)](https://crates.io/crates/hackmd-api-client-rs)
 [![docs](https://img.shields.io/docsrs/hackmd-api-client-rs?style=for-the-badge)](https://docs.rs/hackmd-api-client-rs)
 
-> 🦀📝 A Rust client for the [HackMD API](https://hackmd.io/@docs/HackMD_API_Book), generated from its [OpenAPI spec](https://api.hackmd.io/v1/docs/swagger.json).
+> 🦀📝 A Rust client for the [HackMD API](https://api.hackmd.io/v1/docs), generated from its [OpenAPI spec](https://api.hackmd.io/v1/docs/swagger.json).
 
 Create an access token in the [developer portal](https://hackmd.io/@hackmd-api/developer-portal).
 
