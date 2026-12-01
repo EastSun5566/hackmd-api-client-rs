@@ -78,6 +78,7 @@ pub struct ListVersionsOptions {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ListNoteCommentsOptions {
     pub comment_status: Option<ApiCommentStatus>,
+    /// `Some(true)` lists thread heads only. The API accepts no other value.
     pub is_thread_head: Option<bool>,
     /// 1..=100, defaults to 50 on the server.
     pub limit: Option<u32>,

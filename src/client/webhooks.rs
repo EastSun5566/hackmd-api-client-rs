@@ -38,6 +38,12 @@ impl ApiClient {
                         stream.into_inner().into_inner().try_collect().await?;
                     Ok(String::from_utf8_lossy(&chunks.concat()).into_owned())
                 }
+                // Same as `send`: a 2xx the spec does not document is still a success.
+                Err(crate::raw::Error::UnexpectedResponse(response))
+                    if response.status().is_success() =>
+                {
+                    Ok(response.text().await?)
+                }
                 Err(err) => {
                     Err(crate::ApiError::from_raw(err, self.options.wrap_response_errors).await)
                 }

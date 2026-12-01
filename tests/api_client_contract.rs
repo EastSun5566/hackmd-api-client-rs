@@ -617,3 +617,36 @@ async fn raw_client_reaches_the_same_server() {
     let teams = client.raw().list_teams().await.unwrap().into_inner();
     assert!(teams.is_empty());
 }
+
+#[tokio::test]
+async fn note_without_description_still_decodes() {
+    let server = MockServer::start().await;
+    let mut note = note_json(None, "No description");
+    note.as_object_mut().unwrap().remove("description");
+    Mock::given(method("GET"))
+        .and(path("/notes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([note])))
+        .mount(&server)
+        .await;
+
+    let notes = client(&server).get_note_list().await.unwrap();
+    assert_eq!(notes[0].description, "");
+}
+
+#[tokio::test]
+async fn webhook_export_accepts_undocumented_success_status() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/teams/team-a/webhooks/hook-1/deliveries/export"))
+        .respond_with(
+            ResponseTemplate::new(206).set_body_raw("{\"id\":\"d1\"}\n", "application/x-ndjson"),
+        )
+        .mount(&server)
+        .await;
+
+    let export = client(&server)
+        .export_team_webhook_deliveries("team-a", "hook-1")
+        .await
+        .unwrap();
+    assert_eq!(export, "{\"id\":\"d1\"}\n");
+}

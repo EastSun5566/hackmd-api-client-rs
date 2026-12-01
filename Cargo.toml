@@ -25,9 +25,9 @@ resolver = "3"
 bytes = "1"
 chrono = { version = "0.4.35", default-features = false, features = ["serde", "std", "clock"] }
 futures-util = { version = "0.3", default-features = false }
-# Runtime support for the generated client. Keep in lockstep with the
-# `progenitor` version used by xtask.
-progenitor-client = "=0.16.0"
+# Runtime support for the generated client. Keep the minor version in step
+# with the `progenitor` version used by xtask.
+progenitor-client = "0.16"
 regress = "0.12"
 reqwest = { version = "0.13", features = ["json", "multipart"] }
 serde = { version = "1.0.197", features = ["derive"] }

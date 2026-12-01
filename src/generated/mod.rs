@@ -3669,6 +3669,7 @@ Examples: `1F525` (🔥), `2764-FE0F` (❤️).*/
     pub struct Note {
         #[serde(rename = "createdAt")]
         pub created_at: crate::Timestamp,
+        #[serde(default)]
         pub description: ::std::string::String,
         #[serde(
             rename = "folderPaths",
@@ -4084,6 +4085,7 @@ Examples: `1F525` (🔥), `2764-FE0F` (❤️).*/
         pub content: ::std::string::String,
         #[serde(rename = "createdAt")]
         pub created_at: crate::Timestamp,
+        #[serde(default)]
         pub description: ::std::string::String,
         #[serde(
             rename = "folderPaths",

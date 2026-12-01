@@ -54,6 +54,7 @@ const STRING_ALIASES: &[&str] = &["FolderName", "FolderIconCodepoint", "FolderCo
 
 pub fn apply(spec: &mut Value) -> Result<()> {
     drop_duplicate_user_teams(spec)?;
+    default_note_description(spec)?;
     inline_string_aliases(spec)?;
     unify_components(spec, "Note", &["NoteType"])?;
     unify_components(
@@ -475,5 +476,33 @@ fn integer_pagination_params(spec: &mut Value) -> Result<()> {
         count > 0,
         "patch integer_pagination_params matched nothing; remove this patch"
     );
+    Ok(())
+}
+
+/// The spec marks `description` as required on notes, but 0.3 of this crate
+/// tolerated it being absent (`#[serde(default)]`). Keep that: a single note
+/// without the field must not fail a whole list call. Making it optional with
+/// a default keeps the Rust type `String`.
+fn default_note_description(spec: &mut Value) -> Result<()> {
+    for name in ["Note", "NoteType", "SingleNote"] {
+        let schema = schemas(spec)?
+            .get_mut(name)
+            .with_context(|| format!("patch default_note_description: {name} not found"))?;
+        let required = schema["required"]
+            .as_array_mut()
+            .with_context(|| format!("{name}.required missing"))?;
+        let before = required.len();
+        required.retain(|field| field != "description");
+        ensure!(
+            required.len() < before,
+            "patch default_note_description: {name}.description is no longer required"
+        );
+        let description = &mut schema["properties"]["description"];
+        ensure!(
+            description["type"] == "string" && description.get("nullable").is_none(),
+            "patch default_note_description: {name}.description is no longer a plain string"
+        );
+        description["default"] = json!("");
+    }
     Ok(())
 }
