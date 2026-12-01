@@ -3,6 +3,25 @@
 <!-- markdownlint-disable MD024 -->
 
 All notable changes to this project will be documented in this file.
+## [0.4.0] - 2026-12-01
+
+### 🚀 Features
+
+- Impl folder api support
+- [**breaking**] Generate client and types from the HackMD OpenAPI spec
+
+### 🐛 Bug Fixes
+
+- Uncomment Cargo.lock
+- Update response types
+- Clean up
+- Address review findings before 0.4.0
+
+### 📚 Documentation
+
+- Clean up docs
+- Simplify README and remove emoji
+- Restore tagline emoji
 ## [0.3.0] - 2026-04-27
 
 ### ⚙️ Miscellaneous Tasks

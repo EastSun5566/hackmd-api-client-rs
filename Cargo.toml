@@ -1,6 +1,6 @@
 [package]
 name = "hackmd-api-client-rs"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.88"
 authors = ["Michael Wang <michael19920327@gmail.com>"]
