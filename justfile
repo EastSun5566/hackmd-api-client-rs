@@ -4,9 +4,17 @@ default:
 preview version:
     git cliff --config cliff.toml --unreleased --tag v{{version}}
 
+# Download the latest HackMD OpenAPI spec into spec/
+spec-pull:
+    cargo run -p xtask -- spec-pull
+
+# Regenerate src/generated/ from the vendored spec
+codegen:
+    cargo run -p xtask -- codegen
+
 check:
     cargo fmt --all -- --check
-    cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
     cargo test --verbose
     cargo check --examples
     cargo doc --no-deps

@@ -2,6 +2,7 @@
 name = "hackmd-api-client-rs"
 version = "0.3.0"
 edition = "2021"
+rust-version = "1.88"
 authors = ["Michael Wang <michael19920327@gmail.com>"]
 description = "🦀📝 A HackMD Rust API client for rustacean & friends"
 license = "MIT"
@@ -11,18 +12,29 @@ documentation = "https://docs.rs/hackmd-api-client-rs"
 keywords = ["hackmd", "api", "client", "markdown", "collaboration"]
 categories = ["api-bindings", "web-programming::http-client"]
 readme = "README.md"
-exclude = ["target/", ".git/", ".gitignore", "tests/"]
+exclude = ["target/", ".git/", ".gitignore", "tests/", "xtask/", "spec/"]
+
+[workspace]
+members = [".", "xtask"]
+# MSRV-aware dependency resolution, so Cargo.lock respects `rust-version`.
+resolver = "3"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-chrono = { version = "0.4.35", default-features = false, features = ["serde", "std", "clock"] }
 bytes = "1"
-reqwest = { version = "0.12.15", features = ["json", "multipart", "rustls-tls"] }
+chrono = { version = "0.4.35", default-features = false, features = ["serde", "std", "clock"] }
+futures-util = { version = "0.3", default-features = false }
+# Runtime support for the generated client. Keep the minor version in step
+# with the `progenitor` version used by xtask.
+progenitor-client = "0.16"
+regress = "0.12"
+reqwest = { version = "0.13", features = ["json", "multipart"] }
 serde = { version = "1.0.197", features = ["derive"] }
 serde_json = "1.0.114"
 tokio = { version = "1.45.1", features = ["time"] }
 url = "2.5.0"
+uuid = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
 tokio = { version = "1.45.1", features = ["macros", "rt-multi-thread"] }

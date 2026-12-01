@@ -3,27 +3,21 @@
 [![crates.io](https://img.shields.io/crates/v/hackmd-api-client-rs.svg?style=for-the-badge)](https://crates.io/crates/hackmd-api-client-rs)
 [![docs](https://img.shields.io/docsrs/hackmd-api-client-rs?style=for-the-badge)](https://docs.rs/hackmd-api-client-rs)
 
-> 🦀📝 A Rust client library for the [HackMD API](https://hackmd.io/@docs/HackMD_API_Book).
+> 🦀📝 A Rust client for the [HackMD API](https://hackmd.io/@docs/HackMD_API_Book), generated from its [OpenAPI spec](https://api.hackmd.io/v1/docs/swagger.json).
 
-You can sign up for an account at [hackmd.io](https://hackmd.io/), and then create access tokens by following the [developer portal](https://hackmd.io/@hackmd-api/developer-portal).
+Create an access token in the [developer portal](https://hackmd.io/@hackmd-api/developer-portal).
 
 ## Features
 
-- ✅ Covers the documented HackMD v1 endpoints for profile, notes, teams, folders, and image upload
-- ✅ Async/await support with `tokio`
-- ✅ Retry mechanism with exponential backoff
-- ✅ Comprehensive error handling & Type-safe request/response
+- All HackMD v1 endpoints: user, notes, folders, teams, trash, versions, comments, webhooks
+- Async with `tokio`
+- Retries with exponential backoff
+- Typed requests, responses and errors
 
 ## Installation
 
 ```bash
 cargo add hackmd-api-client-rs
-```
-
-Set `HACKMD_ACCESS_TOKEN` before running the examples or your own binaries:
-
-```bash
-export HACKMD_ACCESS_TOKEN=<YOUR_ACCESS_TOKEN>
 ```
 
 ## Quick Start
@@ -33,22 +27,20 @@ use hackmd_api_client_rs::{ApiClient, CreateNoteOptions};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let access_token = std::env::var("HACKMD_ACCESS_TOKEN")?;
-    let client = ApiClient::new(&access_token)?;
+    let client = ApiClient::new(&std::env::var("HACKMD_ACCESS_TOKEN")?)?;
 
     let user = client.get_me().await?;
-    println!("User: {} ({})", user.name, user.email.unwrap_or_default());
+    println!("User: {}", user.name);
 
     let note = client
         .create_note(&CreateNoteOptions {
             title: Some("My First Note".to_string()),
-            content: Some("# Hello World\n\nThis is my first note!".to_string()),
-            tags: Some(vec!["rust".to_string()]),
+            content: Some("# Hello World".to_string()),
             ..Default::default()
         })
-        .await?;
-
-    println!("Created note: {} (ID: {})", note.note.title, note.note.id);
+        .await?
+        .into_note();
+    println!("Created note: {}", note.id);
 
     Ok(())
 }
@@ -56,143 +48,178 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Configuration
 
-You can customize the client behavior with `ApiClientOptions`:
-
 ```rust
 use hackmd_api_client_rs::{ApiClient, ApiClientOptions, RetryOptions};
 use std::time::Duration;
 
 let options = ApiClientOptions {
-    wrap_response_errors: true,
+    wrap_response_errors: true, // map non-2xx responses to ApiError variants
     timeout: Some(Duration::from_secs(30)),
     retry_options: Some(RetryOptions {
-        max_retries: 3,
+        max_retries: 3, // retries 429, 5xx and connection errors
         base_delay: Duration::from_millis(100),
     }),
 };
 
-let access_token = std::env::var("HACKMD_ACCESS_TOKEN")?;
-let client = ApiClient::with_options(&access_token, None, Some(options))?;
-```
+let client = ApiClient::with_options(&token, None, Some(options))?;
 
-- `wrap_response_errors`: when `true`, the client converts non-2xx responses into
-    custom `ApiError` variants such as `TooManyRequests` and `InternalServer`.
-- `timeout`: applies a per-request timeout to the underlying `reqwest` client.
-- `retry_options`: retries connection/time-out failures plus HTTP `429` and `5xx`
-    responses using exponential backoff.
-
-Use `with_base_url()` when targeting a self-hosted HackMD deployment. A trailing slash is optional:
-
-```rust
-let access_token = std::env::var("HACKMD_ACCESS_TOKEN")?;
-let client = ApiClient::with_base_url(&access_token, "https://your-hackmd.example/api/v1")?;
+// Self-hosted HackMD
+let client = ApiClient::with_base_url(&token, "https://your-hackmd.example/api/v1")?;
 ```
 
 ## API Methods
 
-### User API
+### User
 
-- `get_me()` - Get current user information
-- `get_history(limit)` - Get user's note history (`limit` is `Option<u32>`)
-- `get_note_list()` - Get user's notes
-- `get_note(note_id)` - Get a specific note
-- `create_note(options)` - Create a new note
-- `create_note_content(content)` - Create a new note by sending a Markdown string as the request body
-- `update_note(note_id, options)` - Update a note
-- `update_note_content(note_id, content)` - Update note content only
-- `delete_note(note_id)` - Delete a note
-- `upload_note_image(note_id, image_bytes, file_name, mime_type)` - Upload an image for a note
+- `get_me()`
+- `get_history(limit)`
 
-### User Folder API
+### Notes
 
-- `get_folders()` - Get the current user's folders
-- `create_folder(options)` - Create a folder in the current user's workspace
-- `get_folder(folder_id)` - Get a specific folder
-- `update_folder(folder_id, options)` - Update a folder
-- `delete_folder(folder_id)` - Delete a folder
-- `get_folder_order()` - Get personal folder ordering for the current workspace
-- `update_folder_order(options)` - Replace personal folder ordering for the current workspace
+- `get_note_list()`
+- `get_note(note_id)`
+- `create_note(options)`
+- `create_note_content(content)` - create from a Markdown string
+- `update_note(note_id, options)`
+- `update_note_content(note_id, content)`
+- `delete_note(note_id)`
+- `upload_note_image(note_id, image_bytes, file_name, mime_type)`
 
-### Team API
+`create_note` returns a `CreateNoteResult`. If some options could not be applied (HTTP 207), `partial_error()` says why:
 
-- `get_teams()` - Get user's teams
-- `get_team_notes(team_path)` - Get team's notes
-- `get_team_note(team_path, note_id)` - Get a specific team note
-- `create_team_note(team_path, options)` - Create a team note
-- `create_team_note_content(team_path, content)` - Create a team note by sending a Markdown string as the request body
-- `update_team_note(team_path, note_id, options)` - Update a team note
-- `update_team_note_content(team_path, note_id, content)` - Update team note content
-- `delete_team_note(team_path, note_id)` - Delete a team note
-- `get_team_folders(team_path)` - Get folders in a team workspace
-- `create_team_folder(team_path, options)` - Create a folder in a team workspace
-- `get_team_folder(team_path, folder_id)` - Get a specific team folder
-- `update_team_folder(team_path, folder_id, options)` - Update a team folder
-- `delete_team_folder(team_path, folder_id)` - Delete a team folder
-- `get_team_folder_order(team_path)` - Get personal folder ordering for a team workspace
-- `update_team_folder_order(team_path, options)` - Replace personal folder ordering for a team workspace
+```rust
+let result = client.create_note(&options).await?;
+if let Some(reason) = result.partial_error() {
+    eprintln!("created with warnings: {reason}");
+}
+let note = result.into_note();
+```
+
+### Folders
+
+- `get_folders()`
+- `create_folder(options)`
+- `get_folder(folder_id)`
+- `update_folder(folder_id, options)`
+- `delete_folder(folder_id)`
+- `get_folder_order()`
+- `update_folder_order(options)`
+- `add_notes_to_folder(folder_id, body)`
+
+### Teams
+
+- `get_teams()`
+- `get_team_notes(team_path)`
+- `get_team_note(team_path, note_id)`
+- `create_team_note(team_path, options)`
+- `create_team_note_content(team_path, content)`
+- `update_team_note(team_path, note_id, options)`
+- `update_team_note_content(team_path, note_id, content)`
+- `delete_team_note(team_path, note_id)`
+- `get_team_folders(team_path)`
+- `create_team_folder(team_path, options)`
+- `get_team_folder(team_path, folder_id)`
+- `update_team_folder(team_path, folder_id, options)`
+- `delete_team_folder(team_path, folder_id)`
+- `get_team_folder_order(team_path)`
+- `update_team_folder_order(team_path, options)`
+- `add_notes_to_team_folder(team_path, folder_id, body)`
+- `list_team_trash(team_path)`
+
+### Trash
+
+- `list_trash()`
+- `get_trash_note(note_id)`
+- `restore_note(note_id)`
+- `batch_restore(body)`
+
+### Versions
+
+- `list_versions(note_id, options)`
+- `create_version(note_id, body)`
+- `update_version(note_id, body)`
+- `compare_versions(note_id, base, target)`
+- `get_version(note_id, version_id)`
+
+### Comments
+
+- `list_note_comments(note_id, options)`
+- `get_note_comment(note_id, comment_id)`
+- `resolve_note_comment(note_id, comment_id)`
+- `unresolve_note_comment(note_id, comment_id)`
+
+### Webhooks
+
+- `list_webhooks()`
+- `create_webhook(body)`
+- `get_webhook(hook_id)`
+- `update_webhook(hook_id, body)`
+- `delete_webhook(hook_id)`
+- `ping_webhook(hook_id)`
+- `list_webhook_deliveries(hook_id, options)`
+- `get_webhook_delivery(hook_id, delivery_id)`
+- `export_webhook_deliveries(hook_id)` - NDJSON as a `String`
+
+Team webhooks take `team_path` first: `list_team_webhooks`, `create_team_webhook`, `get_team_webhook`, `update_team_webhook`, `delete_team_webhook`, `ping_team_webhook`, `list_team_webhook_deliveries`, `get_team_webhook_delivery`, `export_team_webhook_deliveries`.
+
+### Low-level client
+
+`client.raw()` returns the generated client, with every parameter from the spec (no retries or error mapping):
+
+```rust
+let teams = client.raw().list_teams().await?.into_inner();
+```
 
 ## Error Handling
 
-The client provides comprehensive error handling with custom error types:
-
 ```rust
-use hackmd_api_client_rs::error::ApiError;
+use hackmd_api_client_rs::ApiError;
 
 match client.get_me().await {
     Ok(user) => println!("User: {}", user.name),
     Err(ApiError::TooManyRequests(err)) => {
-        println!(
-            "Rate limited: {}/{} requests remaining",
-            err.user_remaining, err.user_limit
-        );
+        println!("Rate limited: {}/{} remaining", err.user_remaining, err.user_limit);
     }
-    Err(ApiError::InternalServer(err)) => {
-        println!("Server error: {}", err.message);
-    }
-    Err(err) => println!("Other error: {}", err),
+    Err(ApiError::InternalServer(err)) => println!("Server error: {}", err.message),
+    Err(err) => println!("Error: {err}"),
 }
-```
-
-## Examples
-
-The examples read `HACKMD_ACCESS_TOKEN` from the environment. A `.env.example` template is included if you prefer to keep a local placeholder file.
-
-Run the basic usage example:
-
-```bash
-cargo run --example basic_usage
-```
-
-Advanced usage example:
-
-```bash
-cargo run --example advanced_usage
 ```
 
 ## Types
 
-All API types are available in the `types` module:
+Types are generated from the spec and exported at the crate root.
 
-- `User` - User information
-- `Team` - Team information (`owner_id`, `visibility`, etc.)
-- `Note` - Note metadata (includes `description`, `tags`, `folder_paths`, `title_updated_at`, `tags_updated_at`)
-- `SingleNote` - Note with full content
-- `Folder` - Folder metadata for personal or team workspaces
-- `FolderOrder` - Folder ordering map keyed by `root` or a parent folder ID
-- `NoteFeatures` - Forward-compatible note feature map used by create-note requests
-- `FolderPath` - Folder path entry for note folder organisation
-- `SimpleUserProfile` - Minimal user profile (used in `Note.last_change_user`)
-- `CreateNoteOptions` - Options for creating notes (title, content, description, tags, permissions, `parent_folder_id`, `origin`, `note_features`, etc.)
-- `UpdateNoteOptions` - Options for updating notes (title, content, description, tags, permissions, `parent_folder_id`)
-- `CreateFolderOptions` - Options for creating folders (`name`, `description`, `icon`, `color`, `parent_folder_id`). `icon` uses HackMD's emoji unified codepoint format, such as `1F525`.
-- `UpdateFolderOptions` - Options for updating folders
-- `UpdateFolderOrderOptions` - Wrapper for replacing workspace folder ordering
-- `NoteImageUploadResponse` - Response from the image upload endpoint
-- `NotePermissionRole` - `owner` | `signed_in` | `guest`
-- `NotePublishType` - `edit` | `view` | `slide` | `book`
-- `CommentPermissionType` - `disabled` | `forbidden` | `owners` | `signed_in_users` | `everyone`
-- `SuggestEditPermissionType` - `disabled` | `forbidden` | `owners` | `signed_in_users`
-- `TeamVisibilityType` - `public` | `private`
+- Timestamps are `Timestamp`, which dereferences to `chrono::DateTime<Utc>`.
+- In `UpdateNoteOptions` and `UpdateFolderOptions`, `None` keeps a field, `Some(None)` clears it, `Some(Some(v))` sets it.
+
+## Migrating from 0.3
+
+- `SingleNote` is flat: `note.note.title` → `note.title`
+- `create_note*` returns `CreateNoteResult`: use `.into_note()`
+- `UpdateNoteOptions::description` and `parent_folder_id` are `Option<Option<String>>`
+- `NoteFeatures` is a typed struct (`ApiNoteFeatures`)
+- Timestamps are `Timestamp`
+- Nullable fields follow the spec, e.g. `Team::owner_id` is `Option<String>`
+- `reqwest` 0.13, MSRV Rust 1.88
+
+## Examples
+
+```bash
+export HACKMD_ACCESS_TOKEN=<YOUR_ACCESS_TOKEN>
+cargo run --example basic_usage
+cargo run --example advanced_usage
+```
+
+## Development
+
+Generated code lives in `src/generated/` and is committed.
+
+```bash
+just spec-pull   # download the latest spec
+just codegen     # regenerate src/generated/
+```
+
+Spec fixes applied before generation are in `xtask/src/patches.rs`. CI fails if the generated code is out of date.
 
 ## Release
 

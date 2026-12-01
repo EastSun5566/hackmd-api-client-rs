@@ -55,13 +55,18 @@ async fn main() -> Result<(), Box<dyn error::Error>> {
         ..Default::default()
     };
 
-    let created_note = client.create_note(&note_options).await?;
+    let created = client.create_note(&note_options).await?;
+    if let Some(reason) = created.partial_error() {
+        // 207 Multi-Status: the note exists, but some options were not applied.
+        println!("⚠️  Note created with warnings: {reason}");
+    }
+    let created_note = created.into_note();
     println!(
         "✅ Created note: {} (ID: {})",
-        created_note.note.title, created_note.note.id
+        created_note.title, created_note.id
     );
-    println!("   Short ID: {}", created_note.note.short_id);
-    println!("   Publish Link: {}", created_note.note.publish_link);
+    println!("   Short ID: {}", created_note.short_id);
+    println!("   Publish Link: {}", created_note.publish_link);
 
     println!();
 
@@ -76,7 +81,7 @@ async fn main() -> Result<(), Box<dyn error::Error>> {
     );
 
     client
-        .update_note_content(&created_note.note.id, &updated_content)
+        .update_note_content(&created_note.id, &updated_content)
         .await?;
     println!("✅ Note content updated successfully");
 
@@ -90,19 +95,19 @@ async fn main() -> Result<(), Box<dyn error::Error>> {
     };
 
     client
-        .update_note(&created_note.note.id, &permission_update)
+        .update_note(&created_note.id, &permission_update)
         .await?;
     println!("✅ Note permissions updated successfully");
 
     println!();
 
     println!("🔍 Fetching updated note...");
-    let note = client.get_note(&created_note.note.id).await?;
-    println!("✅ Fetched note: {}", note.note.title);
+    let note = client.get_note(&created_note.id).await?;
+    println!("✅ Fetched note: {}", note.title);
     println!("   Content length: {} characters", note.content.len());
-    println!("   Read permission: {:?}", note.note.read_permission);
-    println!("   Write permission: {:?}", note.note.write_permission);
-    println!("   Last changed: {}", note.note.last_changed_at);
+    println!("   Read permission: {:?}", note.read_permission);
+    println!("   Write permission: {:?}", note.write_permission);
+    println!("   Last changed: {}", note.last_changed_at);
 
     println!();
 
@@ -185,8 +190,8 @@ async fn main() -> Result<(), Box<dyn error::Error>> {
     }
 
     println!("\n🎉 Advanced example completed!");
-    println!("   Created note ID: {}", created_note.note.id);
-    println!("   View at: {}", created_note.note.publish_link);
+    println!("   Created note ID: {}", created_note.id);
+    println!("   View at: {}", created_note.publish_link);
 
     Ok(())
 }
